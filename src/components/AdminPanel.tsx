@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Loader2, X, Plus, Pencil, Trash2, Package, Gift as GiftIcon, Newspaper, ImageIcon } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
+import { useAdminAuth } from '@/lib/auth';
 import type { Product, Promotion, Post } from '@/lib/types';
 
 type Tab = 'products' | 'promotions' | 'posts';
@@ -12,15 +13,30 @@ interface AdminPanelProps {
   onRefresh: () => void;
 }
 
-const emptyProduct = { name: '', description: '', price: '', sale_price: '', image_url: '', category: 'adult' as 'adult' | 'child' };
+const emptyProduct = { name: '', description: '', price: '', sale_price: '', image_url: '', category: 'adult' as 'adult' | 'child', published: true };
 const emptyPromotion = { title: '', description: '', discount_percent: '', image_url: '', start_date: '', end_date: '', active: true };
-const emptyPost = { title: '', content: '', image_url: '' };
+const emptyPost = { title: '', content: '', image_url: '', published: true };
 
 const inputCls = 'w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#004B87] focus:border-transparent';
 const labelCls = 'block text-xs font-semibold text-slate-600 mb-1';
 
 export default function AdminPanel({ products, promotions, posts, onRefresh }: AdminPanelProps) {
+  const { profile } = useAdminAuth();
   const [tab, setTab] = useState<Tab>('products');
+  const [uploading, setUploading] = useState(false);
+
+  const uploadImage = async (file: File, onDone: (url: string) => void) => {
+    setUploading(true);
+    const ext = file.name.split('.').pop() || 'jpg';
+    const path = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
+    const { error } = await supabase.storage.from('media').upload(path, file, { contentType: file.type });
+    if (error) {
+      window.alert('Không tải được ảnh: ' + error.message);
+    } else {
+      onDone(supabase.storage.from('media').getPublicUrl(path).data.publicUrl);
+    }
+    setUploading(false);
+  };
   const [editing, setEditing] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -46,12 +62,12 @@ export default function AdminPanel({ products, promotions, posts, onRefresh }: A
       sale_price: form.sale_price ? Number(form.sale_price) : null,
       image_url: form.image_url,
       category: form.category,
+      published: form.published,
     };
-    if (editing) {
-      await supabase.from('products').update(payload).eq('id', editing);
-    } else {
-      await supabase.from('products').insert(payload);
-    }
+    const { error } = editing
+      ? await supabase.from('products').update(payload).eq('id', editing)
+      : await supabase.from('products').insert(payload);
+    if (error) window.alert('Không lưu được sản phẩm: ' + error.message);
     setSaving(false);
     resetForms();
     onRefresh();
@@ -69,11 +85,10 @@ export default function AdminPanel({ products, promotions, posts, onRefresh }: A
       end_date: promoForm.end_date || null,
       active: promoForm.active,
     };
-    if (editing) {
-      await supabase.from('promotions').update(payload).eq('id', editing);
-    } else {
-      await supabase.from('promotions').insert(payload);
-    }
+    const { error } = editing
+      ? await supabase.from('promotions').update(payload).eq('id', editing)
+      : await supabase.from('promotions').insert(payload);
+    if (error) window.alert('Không lưu được khuyến mãi: ' + error.message);
     setSaving(false);
     resetForms();
     onRefresh();
@@ -82,11 +97,10 @@ export default function AdminPanel({ products, promotions, posts, onRefresh }: A
   const handleSavePost = async () => {
     if (!postForm.title.trim()) return;
     setSaving(true);
-    if (editing) {
-      await supabase.from('posts').update(postForm).eq('id', editing);
-    } else {
-      await supabase.from('posts').insert(postForm);
-    }
+    const { error } = editing
+      ? await supabase.from('posts').update(postForm).eq('id', editing)
+      : await supabase.from('posts').insert(postForm);
+    if (error) window.alert('Không lưu được bài viết: ' + error.message);
     setSaving(false);
     resetForms();
     onRefresh();
@@ -94,7 +108,8 @@ export default function AdminPanel({ products, promotions, posts, onRefresh }: A
 
   const handleDelete = async (table: 'products' | 'promotions' | 'posts', id: string) => {
     if (!window.confirm('Bạn chắc chắn muốn xóa mục này?')) return;
-    await supabase.from(table).delete().eq('id', id);
+    const { error } = await supabase.from(table).delete().eq('id', id);
+    if (error) window.alert('Không xóa được: ' + error.message);
     onRefresh();
   };
 
@@ -108,6 +123,7 @@ export default function AdminPanel({ products, promotions, posts, onRefresh }: A
       sale_price: p.sale_price ? String(p.sale_price) : '',
       image_url: p.image_url,
       category: p.category,
+      published: p.published,
     });
   };
 
@@ -128,7 +144,7 @@ export default function AdminPanel({ products, promotions, posts, onRefresh }: A
   const startEditPost = (p: Post) => {
     setEditing(p.id);
     setShowForm(true);
-    setPostForm({ title: p.title, content: p.content, image_url: p.image_url });
+    setPostForm({ title: p.title, content: p.content, image_url: p.image_url, published: p.published });
   };
 
   const tabs: { id: Tab; label: string; icon: typeof Package; count: number }[] = [
@@ -192,9 +208,28 @@ export default function AdminPanel({ products, promotions, posts, onRefresh }: A
               <label className={labelCls}>Giá khuyến mãi (để trống nếu không giảm)</label>
               <input type="number" className={inputCls} value={form.sale_price} onChange={(e) => setForm({ ...form, sale_price: e.target.value })} placeholder="315000" />
             </div>
+            <div className="flex items-end">
+              <label className="flex items-center gap-2 text-sm font-medium text-slate-700 pb-2 cursor-pointer">
+                <input type="checkbox" checked={form.published} onChange={(e) => setForm({ ...form, published: e.target.checked })} className="h-4 w-4 accent-[#F37021]" />
+                Xuất bản (hiển thị trên website)
+              </label>
+            </div>
             <div className="sm:col-span-2">
               <label className={labelCls}><ImageIcon size={13} className="inline mr-1" />Đường dẫn hình ảnh</label>
-              <input className={inputCls} value={form.image_url} onChange={(e) => setForm({ ...form, image_url: e.target.value })} placeholder="https://..." />
+              <input className={inputCls} value={form.image_url} onChange={(e) => setForm({ ...form, image_url: e.target.value })} placeholder="https://... hoặc tải lên từ nút bên dưới" />
+              <label className="mt-2 inline-flex cursor-pointer items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 transition-colors">
+                <ImageIcon size={14} /> Tải ảnh lên
+                <input
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (file) uploadImage(file, (url) => setForm((f) => ({ ...f, image_url: url })));
+                  }}
+                />
+              </label>
+              {uploading && <Loader2 size={14} className="inline ml-2 animate-spin text-[#004B87]" />}
               {form.image_url && <img src={form.image_url} alt="preview" className="mt-2 h-24 w-24 rounded-lg object-cover border" />}
             </div>
             <div className="sm:col-span-2">
@@ -272,13 +307,30 @@ export default function AdminPanel({ products, promotions, posts, onRefresh }: A
             </div>
             <div>
               <label className={labelCls}><ImageIcon size={13} className="inline mr-1" />Đường dẫn hình ảnh</label>
-              <input className={inputCls} value={postForm.image_url} onChange={(e) => setPostForm({ ...postForm, image_url: e.target.value })} placeholder="https://..." />
+              <input className={inputCls} value={postForm.image_url} onChange={(e) => setPostForm({ ...postForm, image_url: e.target.value })} placeholder="https://... hoặc tải lên từ nút bên dưới" />
+              <label className="mt-2 inline-flex cursor-pointer items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 transition-colors">
+                <ImageIcon size={14} /> Tải ảnh lên
+                <input
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (file) uploadImage(file, (url) => setPostForm((f) => ({ ...f, image_url: url })));
+                  }}
+                />
+              </label>
+              {uploading && <Loader2 size={14} className="inline ml-2 animate-spin text-[#004B87]" />}
               {postForm.image_url && <img src={postForm.image_url} alt="preview" className="mt-2 h-24 w-24 rounded-lg object-cover border" />}
             </div>
             <div>
               <label className={labelCls}>Nội dung</label>
               <textarea className={inputCls} rows={6} value={postForm.content} onChange={(e) => setPostForm({ ...postForm, content: e.target.value })} placeholder="Nội dung bài viết..." />
             </div>
+            <label className="flex items-center gap-2 text-sm font-medium text-slate-700 cursor-pointer">
+              <input type="checkbox" checked={postForm.published} onChange={(e) => setPostForm({ ...postForm, published: e.target.checked })} className="h-4 w-4 accent-[#F37021]" />
+              Xuất bản bài viết
+            </label>
           </div>
           <div className="mt-4 flex gap-2">
             <button onClick={handleSavePost} disabled={saving} className="inline-flex items-center gap-2 rounded-lg bg-[#004B87] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#003a6b] disabled:opacity-60 transition-colors">
@@ -303,6 +355,7 @@ export default function AdminPanel({ products, promotions, posts, onRefresh }: A
                 <p className="text-xs text-slate-500">
                   {p.price.toLocaleString('vi-VN')}đ {p.sale_price ? `→ ${p.sale_price.toLocaleString('vi-VN')}đ` : ''}
                   {' · '}{p.category === 'child' ? 'Trẻ em' : 'Người lớn'}
+                  {!p.published && <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-700">Nháp</span>}
                 </p>
               </div>
               <button onClick={() => startEditProduct(p)} className="p-2 text-[#004B87] hover:bg-blue-50 rounded-lg" aria-label="Sửa"><Pencil size={17} /></button>
@@ -346,7 +399,10 @@ export default function AdminPanel({ products, promotions, posts, onRefresh }: A
               )}
               <div className="flex-1 min-w-0">
                 <p className="font-semibold text-sm text-slate-900 truncate">{p.title}</p>
-                <p className="text-xs text-slate-500 truncate">{p.content}</p>
+                <p className="text-xs text-slate-500 truncate">
+                  {p.content}
+                  {!p.published && <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-700">Nháp</span>}
+                </p>
               </div>
               <button onClick={() => startEditPost(p)} className="p-2 text-[#004B87] hover:bg-blue-50 rounded-lg" aria-label="Sửa"><Pencil size={17} /></button>
               <button onClick={() => handleDelete('posts', p.id)} className="p-2 text-[#ED1C24] hover:bg-red-50 rounded-lg" aria-label="Xóa"><Trash2 size={17} /></button>

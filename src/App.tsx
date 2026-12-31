@@ -8,10 +8,11 @@ import ProductSection from '@/components/ProductSection';
 import PostsSection from '@/components/PostsSection';
 import ContactSection from '@/components/ContactSection';
 import AdminPanel from '@/components/AdminPanel';
+import AdminPage from '@/components/AdminPage';
 import ChatWidget from '@/components/ChatWidget';
 
 export default function App() {
-  const [tab, setTab] = useState('home');
+  const [tab, setTab] = useState(() => (window.location.hash === '#/admin' ? 'admin' : 'home'));
   const [products, setProducts] = useState<Product[]>([]);
   const [promotions, setPromotions] = useState<Promotion[]>([]);
   const [posts, setPosts] = useState<Post[]>([]);
@@ -38,8 +39,23 @@ export default function App() {
   const navigate = (t: string) => {
     setTab(t);
     if (t !== 'posts') setSelectedPost(null);
+    if (t === 'admin') {
+      window.location.hash = '#/admin';
+    } else if (window.location.hash === '#/admin') {
+      history.replaceState(null, '', window.location.pathname);
+    }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
+
+  useEffect(() => {
+    const onHashChange = () => {
+      const isAdmin = window.location.hash === '#/admin';
+      setTab(isAdmin ? 'admin' : 'home');
+      if (isAdmin) setSelectedPost(null);
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
 
   const activePromotions = promotions.filter((p) => p.active);
 
@@ -108,7 +124,7 @@ export default function App() {
             )}
             {tab === 'contact' && <ContactSection />}
             {tab === 'admin' && (
-              <AdminPanel products={products} promotions={promotions} posts={posts} onRefresh={fetchData} />
+              <AdminPage products={products} promotions={promotions} posts={posts} onRefresh={fetchData} />
             )}
           </>
         )}

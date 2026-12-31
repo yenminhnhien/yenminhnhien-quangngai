@@ -6,7 +6,10 @@ export interface Product {
   sale_price: number | null;
   image_url: string;
   category: 'adult' | 'child';
+  category_id: string | null;
+  published: boolean;
   created_at: string;
+  updated_at: string;
 }
 
 export interface Promotion {
@@ -19,6 +22,7 @@ export interface Promotion {
   end_date: string | null;
   active: boolean;
   created_at: string;
+  updated_at: string;
 }
 
 export interface Post {
@@ -26,7 +30,33 @@ export interface Post {
   title: string;
   content: string;
   image_url: string;
+  published: boolean;
+  category_id: string | null;
   created_at: string;
+  updated_at: string;
+}
+
+export interface Category {
+  id: string;
+  name: string;
+  slug: string;
+  description: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PostCategory {
+  id: string;
+  name: string;
+  slug: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AdminProfile {
+  id: string;
+  email: string;
+  role: 'admin' | 'owner';
 }
 
 export interface ChatMessage {
